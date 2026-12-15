@@ -2,7 +2,7 @@
 
 A free, phone-friendly NFL and NBA player prop research app: hit rates, projections, a Pick Score with a public track record, defense vs position, matchups, injuries and saved picks.
 
-**Live site:** https://YOUR-USERNAME.github.io/propsheet/
+**Live site:** https://brendonkj.github.io/propsheet/
 
 ## How it works
 
