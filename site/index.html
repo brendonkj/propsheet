@@ -595,7 +595,7 @@ function bumpFor(x){
   let best=null;
   for(const q of D().players){if(q.t!==x.t||q.id===x.id||!healthy(q)||q.g.length<5)continue;if(S.lg==='nfl'&&(q.k!=='o'||(x.p==='RB'?q.p!=='RB':!['WR','TE','RB'].includes(q.p))))continue;
     const tags=split(q,x),wo=q.g.filter((g,i)=>tags[i]==='out').map(m[0]),wi=q.g.filter((g,i)=>tags[i]==='in').map(m[0]);
-    if(wo.length<2||wi.length<3)continue;const d=avg(wo)-avg(wi);if(d>0.5&&(!best||d>best.d))best={q,d,n:wo.length,u:m[1]}}
+    if(wo.length<3||wi.length<3)continue;const d=avg(wo)-avg(wi);if(d>0.5&&(!best||d>best.d))best={q,d,n:wo.length,u:m[1]}}
   return cache[k]=best;
 }
 function saved(p,key,r){return !!(r&&r.ng&&SLIP.some(x=>x.lg===S.lg&&x.id===p.id&&x.stat===key&&x.date===r.ng.date))}
