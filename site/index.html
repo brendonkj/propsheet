@@ -392,7 +392,7 @@ function applyInj(lg,d){
   const by={};d.players.forEach(p=>(by[nmKey(p.n)]??=[]).push(p));
   const tm=(p,t)=>{const x=d.teams[p.t]||{};return t===p.t||t===x.name||t===x.nick||(x.name&&t&&x.name.endsWith(t))};
   for(const [name,team,status,note,date] of rows){const c=by[nmKey(name)];if(!c)continue;const p=c.find(q=>tm(q,team))||(c.length===1?c[0]:null);if(!p)continue;
-    const s=injCode(status);if(!s)continue;p.inj={m:p.inj&&p.inj.m||0,s,d:note||'',at:date,src:'r'}}
+    const s=injCode(status);if(!s){if(/^active/i.test(status||'')&&p.inj&&p.inj.s!=='MISS')p.inj=null;continue}p.inj={m:p.inj&&p.inj.m||0,s,d:note||'',at:date,src:'r'}}
 }
 const agoTxt=iso=>{const t=Date.parse(iso);if(!t)return '';const m=Math.max(0,Math.round((Date.now()-t)/6e4));return m<60?`${m} min ago`:m<1440?`${Math.round(m/60)} hr ago`:`${Math.round(m/1440)} day${m<2880?'':'s'} ago`};
 const injSeen={};
