@@ -359,6 +359,8 @@ async function load(lg){
   d.byId=Object.fromEntries(d.players.map(p=>[p.id,p]));
   d.players.forEach(p=>p.g.forEach((g,i)=>QM.set(g,p.q?p.q[i]:null)));
   d.tlist=Object.keys(d.teams).sort();
+  if(INJR===undefined)INJR=await fetch('injuries.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null);
+  applyInj(lg,d);
   DATA[lg]=d;return d;
 }
 const D=()=>DATA[S.lg];
@@ -372,15 +374,43 @@ const gLabel=g=>S.lg==='nfl'?(g[0]!==D().season?`'${String(g[0]).slice(2)} W${g[
 const initials=n=>n.replace(/\b(Jr|Sr|II|III|IV)\.?$/,'').split(/\s+/).filter(Boolean).map(w=>w[0]).slice(0,2).join('').toUpperCase();
 const av=(p,lg='')=>`<span class="av ${lg}" style="--tc:${esc(tcol(p.t))}" aria-hidden="true">${esc(initials(p.n))}${p.j?`<i>#${esc(p.j)}</i>`:''}</span>`;
 
-const INJ={IR:'IR',OUT:'Out',D:'Doubtful',Q:'Questionable'};
+const INJ={IR:'IR',OUT:'Out',D:'Doubtful',Q:'Questionable',DTD:'Day-to-day',P:'Probable'};
+const injWarn=i=>['Q','DTD','P'].includes(i.s)||(i.s==='MISS'&&i.m<2);
 const injOut=p=>p.inj&&(['IR','OUT','D'].includes(p.inj.s)||(p.inj.m||0)>=2);
-function injB(p){const i=p.inj;if(!i)return '';const lab=INJ[i.s]||`Missed ${i.m}`;const warn=i.s==='Q'||(i.s==='MISS'&&i.m<2);return `<span class="inj ${warn?'w':''}">${esc(lab)}</span>`}
+function injB(p){const i=p.inj;if(!i)return '';const lab=INJ[i.s]||`Missed ${i.m}`;const warn=injWarn(i);return `<span class="inj ${warn?'w':''}">${esc(lab)}</span>`}
 function injText(p){const i=p.inj;if(!i)return '';const parts=[];
-  if(i.s==='IR'||i.s==='OUT'||i.s==='D'||i.s==='Q')parts.push(i.d||INJ[i.s]);
+  if(INJ[i.s])parts.push(INJ[i.s]+(i.d?': '+i.d:''));
   else if(i.d)parts.push('Out: '+i.d);
   if(i.m)parts.push(`has not played in ${p.t}'s last ${i.m>1?i.m+' games':'game'}${i.s==='MISS'&&!i.d?' (no reason listed)':''}`);
   return parts.join('; ')}
-let cache={};
+let cache={},INJR;
+/* latest injury report (injuries.json, refreshed every 30 minutes) on top of the box-score data */
+const nmKey=n=>(n||'').toLowerCase().replace(/\b(jr|sr|ii|iii|iv)\b\.?/g,'').replace(/[^a-z]/g,'');
+const injCode=x=>{x=(x||'').toLowerCase();if(/injured reserve|^ir\b|physically unable|non-football|^pup/.test(x))return 'IR';if(/^out|suspen/.test(x))return 'OUT';if(/doubt/.test(x))return 'D';if(/quest/.test(x))return 'Q';if(/day.to.day/.test(x))return 'DTD';if(/probable/.test(x))return 'P';return null};
+function applyInj(lg,d){
+  const rows=INJR&&INJR[lg];if(!rows||!rows.length)return;
+  const by={};d.players.forEach(p=>(by[nmKey(p.n)]??=[]).push(p));
+  const tm=(p,t)=>{const x=d.teams[p.t]||{};return t===p.t||t===x.name||t===x.nick||(x.name&&t&&x.name.endsWith(t))};
+  for(const [name,team,status,note,date] of rows){const c=by[nmKey(name)];if(!c)continue;const p=c.find(q=>tm(q,team))||(c.length===1?c[0]:null);if(!p)continue;
+    const s=injCode(status);if(!s)continue;p.inj={m:p.inj&&p.inj.m||0,s,d:note||'',at:date,src:'r'}}
+}
+const agoTxt=iso=>{const t=Date.parse(iso);if(!t)return '';const m=Math.max(0,Math.round((Date.now()-t)/6e4));return m<60?`${m} min ago`:m<1440?`${Math.round(m/60)} hr ago`:`${Math.round(m/1440)} day${m<2880?'':'s'} ago`};
+const injSeen={};
+function injNews(games){
+  if(!INJR||!(INJR[S.lg]||[]).length)return '';
+  const teams=new Set(games.flatMap(g=>[g.home,g.away])),imp=p=>S.lg==='nba'?avg(p.g.slice(0,10).map(g=>g[3])):p.k==='o'?avg(p.g.slice(0,10).map(nflFp)):0;
+  if(!(S.lg in injSeen)){let v=0;try{v=+localStorage.getItem('ps-injseen-'+S.lg)||0}catch(e){}injSeen[S.lg]=v;try{localStorage.setItem('ps-injseen-'+S.lg,String(Date.now()))}catch(e){}}
+  const list=D().players.filter(p=>p.inj&&p.inj.src==='r'&&teams.has(p.t)&&['OUT','D','Q','DTD'].includes(p.inj.s)&&p.g.length>=5&&imp(p)>=(S.lg==='nba'?15:5))
+    .map(p=>({p,t:Date.parse(p.inj.at)||0,w:imp(p)})).sort((a,b)=>(b.t-a.t)||(b.w-a.w));
+  if(!list.length)return '';
+  const shown=S.injAll?list:list.slice(0,4),seen=injSeen[S.lg]||0;
+  return `<div class="sortrow" style="margin:0 0 6px"><span class="sortlab">Injury news</span><span class="note" style="margin:0">Report updated ${esc(agoTxt(INJR.updated))}</span></div>
+  <div class="injs">${shown.map(({p,t})=>{const ng=nextGame(p.t),op=ng?oppOf(ng,p.t):'',bp=bumpFor(p),k=S.lg==='nba'?'pts':(p.p==='RB'?'ryd':'rec');
+    return `<div class="ir" style="--tc:${esc(tcol(p.t))}">${seen&&t>seen?'<span class="bdg good" style="margin-right:6px">New</span>':''}<button class="lnk" data-player="${esc(p.id)}"><b>${esc(p.n)}</b></button>${injB(p)}
+      <div class="meta">${esc(pgroup(p))}, ${esc(p.t)}${op?` ${ng.home===p.t?'vs':'at'} ${esc(op)}, ${esc(dayName(ng.date))}`:''}${p.inj.at?` · ${esc(agoTxt(p.inj.at))}`:''}${p.inj.d?` · ${esc(p.inj.d)}`:''}</div>
+      ${bp?`<div class="meta" style="margin-top:3px">Who benefits: <button class="lnk" data-player="${esc(bp.q.id)}" data-stat="${S.lg==='nba'?'pts':(bp.u==='touches'?'ryd':'rec')}" style="color:var(--acc);font-weight:600">${esc(bp.q.n)}</button> gets <b>${f1(bp.d)} more ${esc(bp.u)}</b> per game without him (${bp.n} games).</div>`:''}</div>`}).join('')}</div>
+  ${list.length>4?`<button class="lnk" id="injall" style="color:var(--acc);font-weight:600;margin:-4px 0 14px">${S.injAll?'Show fewer':`Show all ${list.length} injuries`}</button>`:''}`;
+}
 const nextGame=t=>D().upcoming.find(g=>g.home===t||g.away===t);
 const oppOf=(g,t)=>g.home===t?g.away:g.home;
 const nT=()=>Object.keys(D().defense).length;
@@ -470,7 +500,7 @@ function edge(p,r){
   const parts=[['Projection vs line'+(pj?` (${fmt(pj.proj)} vs ${r.line})`:''),35*clamp(.5+gap*2.5,0,1),35],['Hit rate, last 10',20*hp(r.l10),20],['Hit rate, last 5',10*hp(r.l5),10],['Hit rate, season',10*hp(r.szn),10],['Matchup'+(rk?` (${r.op} ${ord(rk)} of ${n})`:''),15*m,15],['Streak',10*Math.min(r.streak,5)/5,10]];
   let s=parts.reduce((a,x)=>a+x[1],0),adj=[];
   if(r.l10.n<5){s*=.85;adj.push('few games')}
-  if(injOut(p)){s*=.4;adj.push('may be out')}else if(p.inj&&p.inj.s==='Q'){s-=8;adj.push('questionable')}
+  if(injOut(p)){s*=.4;adj.push('may be out')}else if(p.inj&&['Q','DTD'].includes(p.inj.s)){s-=8;adj.push(p.inj.s==='Q'?'questionable':'day-to-day')}
   return {v:Math.round(Math.max(0,Math.min(100,s))),parts,adj};
 }
 /* slate days: Today / Tomorrow / weekday pills, auto-advancing once tonight's last game has started */
@@ -521,6 +551,7 @@ function renderProps(){
   $('#main').innerHTML=`<h2>Player props</h2>
     <p class="sub">${ALLS?'Every stat for every player':esc(st.l)}, ranked. How often each player went ${S.side==='more'?'over':'under'} his line, and how the defense he faces ranks against his position.</p>
     ${dayPills()}
+    ${q?'':injNews(games)}
     ${q?'':bestPlays(games)}
     <div class="topf"><label>Stat<select id="fStat">${opt('all','All stats',sk)}${Object.entries(PS[S.lg]).map(([k,v])=>opt(k,v.l,sk)).join('')}</select></label>
       <button class="fbtn" id="fbtn" aria-expanded="${S.fopen}">Filters${nf?` (${nf})`:''} ${S.fopen?'▴':'▾'}</button></div>
@@ -545,7 +576,7 @@ function renderProps(){
     ${RESP}`;
   const bind=(id,fn)=>{const el=$(id);if(el)el.onchange=()=>{fn(el.value);S.lim=30;renderProps()}};
   bind('#fStat',v=>{S.stat[S.lg]=v});bind('#fGame',v=>S.game=v);bind('#fPos',v=>{S.pos=v;const c0=S.stat[S.lg];if(c0==='all')return;const cur=PS[S.lg][c0];if(v!=='ALL'&&cur.pos&&!cur.pos.includes(v))S.stat[S.lg]='all'});bind('#fInj',v=>S.inj=v);bind('#fPer',v=>S.per=v);
-  $('#fbtn').onclick=()=>{S.fopen=!S.fopen;renderProps()};const fc=$('#fclr');if(fc)fc.onclick=()=>{S.game='ALL';S.per='full';S.pos='ALL';S.inj='all';renderProps()};
+  $('#fbtn').onclick=()=>{S.fopen=!S.fopen;renderProps()};const ia=$('#injall');if(ia)ia.onclick=()=>{S.injAll=!S.injAll;renderProps()};const fc=$('#fclr');if(fc)fc.onclick=()=>{S.game='ALL';S.per='full';S.pos='ALL';S.inj='all';renderProps()};
   const qi=$('#q');qi.oninput=()=>{S.q=qi.value;const c=qi.selectionStart;renderProps();const n=$('#q');n.focus();n.setSelectionRange(c,c)};
 }
 
@@ -984,7 +1015,7 @@ function playerSheet(id,sk0){
     const cols=logCols(p);
     const meta=[S.lg==='nba'?`${p.p}${p.h?', '+p.h:''}`:`${p.p}${p.r&&p.r!==p.p?' ('+p.r+')':''}`,`<a href="#" data-team="${esc(p.t)}">${esc(tname(p.t))}</a>`].join(', ');
     sheet(p.n,`<div class="hero">${av(p,'lg')}<div><h2>${esc(p.n)}</h2><div class="meta">${meta}</div>${r.ng?`<div class="meta">Next: ${r.ng.home===p.t?'vs':'at'} ${esc(r.op)}, ${esc(dayName(r.ng.date))}</div>`:''}</div></div>
-      ${p.inj?`<div class="injbox ${p.inj.s==='Q'||(p.inj.s==='MISS'&&p.inj.m<2)?'w':''}"><b>Injury watch:</b> ${esc(cap(injText(p)))}.</div>`:''}
+      ${p.inj?`<div class="injbox ${injWarn(p.inj)?'w':''}"><b>Injury watch:</b> ${esc(cap(injText(p)))}.</div>`:''}
       <div class="ctrl">
         <label>Stat<select id="pStat">${stats.map(([k,v])=>`<option value="${k}"${k===sk?' selected':''}>${esc(v.l)}</option>`).join('')}</select></label>
         <label>Period<select id="pPer"${PS[S.lg][sk].qc?'':' disabled'}>${Object.entries(PER).map(([k,v])=>`<option value="${k}"${k===(PS[S.lg][sk].qc?S.per:'full')?' selected':''}>${esc(v.l)}</option>`).join('')}</select></label>
@@ -1007,7 +1038,7 @@ function playerSheet(id,sk0){
       <div class="rates">${[['Last 5',r.l5],['Last 10',r.l10],['Last 20',r.l20],['Season',r.szn],[r.op?'vs '+r.op:'H2H',r.h2h]].map(([l,x])=>`<span class="hr ${hcls(x)}"><em>${esc(l)}</em><b>${x.n?pct(x)+'%':'–'}</b><span>${x.n?x.h+' of '+x.n:'none'}</span></span>`).join('')}</div>
       ${(()=>{const all=on&&W.mode!=='all'?p.g.filter((g,i)=>cls[i]===W.mode):p.g;const hv=all.filter(g=>home(g)).map(st.v).filter(v=>v!=null),av2=all.filter(g=>!home(g)).map(st.v).filter(v=>v!=null);const hr2=a=>a.length?Math.round(100*a.filter(r.hitf).length/a.length)+'%':'–';
         return `<div class="haline"><span><b>Home</b> ${hv.length?fmt(avg(hv)):'–'} avg, ${S.side==='more'?'over':'under'} ${hr2(hv)} <small>(${hv.length} games)</small></span><span><b>Away</b> ${av2.length?fmt(avg(av2)):'–'} avg, ${S.side==='more'?'over':'under'} ${hr2(av2)} <small>(${av2.length} games)</small></span></div>`})()}
-      <div class="fig" id="ch"></div>
+      <div class="fig" id="pchart"></div>
       <p class="note" style="margin-top:-8px">Under each bar, <b>@</b> marks an away game; no mark means home. Narrow screens hide the labels when there are many games.${st.per?' Quarter and half numbers come from play-by-play and leave out overtime.':''}</p>
       ${r.ng?`<button class="go savebtn" id="savePick">${SLIP.some(x=>x.lg===S.lg&&x.id===p.id&&x.stat===sk&&x.date===r.ng.date&&x.line===r.line&&x.side===S.side)?'Saved ✓':`Save pick: ${S.side==='more'?'More':'Less'} ${r.line} ${esc(st.l.toLowerCase())}`}</button>`:''}
       ${r.pj?`<div class="projbox"><div><span class="note" style="margin:0">Projection</span><b>${fmt(r.pj.proj)}</b><span class="note" style="margin:0">vs line ${r.line} · <span class="${r.pj.proj>r.line?'yes':'no'}">${r.pj.proj>r.line?'leans More':'leans Less'}</span></span></div>
@@ -1023,7 +1054,7 @@ function playerSheet(id,sk0){
       <h3>Game log, last ${G.length} game${G.length===1?'':'s'}</h3>
       <div class="tbl"><table class="stick"><thead><tr><th class="l">Game</th><th class="l">Opp</th>${conds.map(c=>`<th class="l">${esc(last(c.q.n))}</th>`).join('')}<th class="hl">${esc(st.l.length>14?st.l.split(' ').slice(0,2).join(' '):st.l)}</th>${cols.map(([h])=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>
         ${G.map(g=>{const v=st.v(g);return `<tr><td class="l">${esc(gLabel(g))}</td><td class="l"><span class="opp"><small>${home(g)?'vs':'@'}</small>${esc(opp(g))}</span></td>${conds.map(c=>{const t=c.tags[ix(g)];return `<td class="l ${t==='out'?'no':''}">${({in:'Played',out:'Out',na:'Not on team'})[t]}</td>`}).join('')}<td class="hl ${r.hitf(v)?'yes':'no'}">${Math.round(v*10)/10}</td>${cols.map(([,fn])=>`<td>${esc(fn(g))}</td>`).join('')}</tr>`}).join('')}</tbody></table></div>`,
-    ()=>{const el=$('#ch');ro=new ResizeObserver(()=>drawChart(el,vals,labs,r.line,r.hitf));ro.observe(el);
+    ()=>{const el=$("#pchart");ro=new ResizeObserver(()=>drawChart(el,vals,labs,r.line,r.hitf));ro.observe(el);
       const sl=$('#lsl');if(sl){const sv=games.filter(isSeason).map(st.v).filter(v=>v!=null),all=r.vals.filter(v=>v!=null);
         const show=x=>{const hf=v=>S.side==='more'?v>x:v<x,P=a=>a.length?Math.round(100*a.filter(hf).length/a.length)+'%':'–';
           $('#lro').innerHTML=`<span>${S.side==='more'?'More':'Less'} <b>${x}</b></span><span>L5 <b>${P(all.slice(0,5))}</b></span><span>L10 <b>${P(all.slice(0,10))}</b></span><span>L20 <b>${P(all.slice(0,20))}</b></span><span>Season <b>${P(sv)}</b></span>${x!==r.line?'<span>Let go to apply</span>':''}`};

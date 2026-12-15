@@ -1,14 +1,14 @@
-# Rebuilds the stats and republishes the site on GitHub Pages.
-# Runs every 3 hours, on every push to main, and whenever you press "Run workflow" on the Actions tab.
+# Refreshes the stats and the injury report, then republishes the site on GitHub Pages.
+# Runs every 30 minutes, on every push to main, and whenever you press "Run workflow" on the Actions tab.
 name: Update stats and publish
 
 on:
   schedule:
-    - cron: "17 */3 * * *"   # every 3 hours (times are UTC)
+    - cron: "7,37 * * * *"   # every 30 minutes (times are UTC)
   workflow_dispatch:
   push:
     branches: [main]
-    paths-ignore: ["site/*.json"]
+    paths-ignore: ["site/injuries.json"]
 
 permissions:
   contents: write
@@ -37,19 +37,34 @@ jobs:
       - name: Install
         run: pip install -r requirements.txt
 
+      - id: pages
+        uses: actions/configure-pages@v5
+
+      # Start from the stats that are live now, so a failed download never takes the site down.
+      - name: Get the stats that are live now
+        run: |
+          curl -sfL -o site/nfl.json "${{ steps.pages.outputs.base_url }}/nfl.json" || echo "no live NFL file yet"
+          curl -sfL -o site/nba.json "${{ steps.pages.outputs.base_url }}/nba.json" || echo "no live NBA file yet"
+
       - name: Download the latest stats
+        continue-on-error: true
         run: python build_data.py
 
-      # Saving the new data also counts as repository activity, which keeps the schedule switched on.
-      - name: Save the new stats
+      - name: Download the latest injury report
+        continue-on-error: true
+        run: python injuries.py
+
+      # Saving the small injury file also counts as repository activity, which keeps the schedule switched on.
+      - name: Save the injury report
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898699+github-actions[bot]@users.noreply.github.com"
-          git add site/*.json
-          git diff --cached --quiet || git commit -m "Update stats $(date -u +'%Y-%m-%d %H:%M') UTC"
+          git add site/injuries.json
+          git diff --cached --quiet || git commit -m "Injury report $(date -u +'%Y-%m-%d %H:%M') UTC"
           git push
 
-      - uses: actions/configure-pages@v5
+      - name: Check the site has its data
+        run: test -s site/nfl.json && test -s site/nba.json
 
       - uses: actions/upload-pages-artifact@v3
         with:

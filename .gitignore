@@ -1,3 +1,6 @@
 __pycache__/
 *.pyc
 .DS_Store
+# rebuilt by the workflow on every run, not stored in the repo
+site/nfl.json
+site/nba.json

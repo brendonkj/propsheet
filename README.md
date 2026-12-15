@@ -8,9 +8,9 @@ A free, phone-friendly NFL and NBA player prop research app: hit rates, projecti
 
 ```
 nflverse + hoopR (free public data)
-        │  every 3 hours
+        │  every 30 minutes
         ▼
-GitHub Actions runs build_data.py  ──►  site/nfl.json, site/nba.json
+GitHub Actions runs build_data.py + injuries.py  ──►  site/nfl.json, site/nba.json, site/injuries.json
         │
         ▼
 GitHub Pages serves site/ (index.html reads the JSON)
@@ -18,7 +18,8 @@ GitHub Pages serves site/ (index.html reads the JSON)
 
 - `build_data.py` downloads box scores, schedules, play-by-play, snap counts, rosters and injury reports, then builds compact JSON files. It picks the current NFL and NBA seasons automatically.
 - `site/index.html` is the whole app: plain HTML, CSS and JavaScript with no framework and no server.
-- `.github/workflows/update.yml` reruns the build every 3 hours and republishes the site. Nothing to pay for and no server to keep running.
+- `injuries.py` pulls the latest NBA and NFL injury report (ESPN's public feed).
+- `.github/workflows/update.yml` reruns both every 30 minutes and republishes the site. If a download fails, the last live data stays up. Nothing to pay for and no server to keep running.
 
 ## Features
 
@@ -28,6 +29,7 @@ GitHub Pages serves site/ (index.html reads the JSON)
 - Pick Score track record: replays recent games using only earlier data and shows how often each score range hit
 - Matchups: game context, key injuries with usage bumps, defense profile, offense vs defense report card, position-by-position breakdown
 - Standings with last 10, streak, average total and pace, all sortable
+- Injury news: who was just ruled out and which teammate's numbers rise without him
 - Saved picks that grade themselves
 
 ## Run it yourself
