@@ -42,6 +42,7 @@ h1{font-size:28px;line-height:1.05;letter-spacing:-.02em;margin:0;font-weight:80
 .hctl select{background:rgba(0,0,0,.22);color:#fff;border:0;border-radius:8px;padding:6px 8px;font:600 14px Inter,sans-serif;width:auto}
 .hctl select option{color:#000}
 .upd{opacity:.85}
+.rfr{background:none;border:1px solid rgba(255,255,255,.3);color:inherit;border-radius:8px;min-width:32px;min-height:32px;margin-left:8px;font-size:16px;line-height:1;cursor:pointer}.rfr.spin{opacity:.5}
 main{padding-top:18px;padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
 h2{font-size:24px;letter-spacing:-.02em;margin:4px 0 4px;line-height:1.1}
 h3{font-size:18px;margin:24px 0 10px;letter-spacing:-.01em}
@@ -236,7 +237,7 @@ nav button[aria-current=true]{color:var(--acc)}
   <div class="hctl">
     <label>Sample <select id="nsel"><option value="5">Last 5 games</option><option value="10">Last 10 games</option><option value="15">Last 15 games</option><option value="20">Last 20 games</option></select></label>
     <label id="scg">Scoring <select id="scsel"><option value="ppr">PPR</option><option value="half">Half PPR</option><option value="std">Standard</option></select></label>
-    <span class="upd" id="upd">Loading stats…</span>
+    <span class="upd" id="upd">Loading stats…</span><button id="rfr" class="rfr" aria-label="Refresh stats" title="Refresh stats">↻</button>
   </div>
 </div></header>
 
@@ -343,7 +344,7 @@ const statsFor=p=>Object.entries(PS[S.lg]).filter(([,s])=>!s.pos||s.pos.includes
 /* ================= data ================= */
 async function load(lg){
   if(DATA[lg])return DATA[lg];
-  const r=await fetch(lg+'.json');if(!r.ok)throw new Error('load');
+  const r=await fetch(lg+'.json?t='+Date.now(),{cache:'no-store'});if(!r.ok)throw new Error('load');
   const d=await r.json();
   d.games=d.games.map(g=>lg==='nfl'?{id:g[0],wk:g[1],type:g[2],date:g[3],time:t24(g[4])+' ET',away:g[5],home:g[6],as:g[7],hs:g[8],total:g[9],spread:g[10],roof:g[11],surface:g[12]}:{id:g[0],date:g[1],time:g[2]+' ET',away:g[3],home:g[4],as:g[5],hs:g[6]});
   d.games.sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time));
@@ -359,7 +360,7 @@ async function load(lg){
   d.byId=Object.fromEntries(d.players.map(p=>[p.id,p]));
   d.players.forEach(p=>p.g.forEach((g,i)=>QM.set(g,p.q?p.q[i]:null)));
   d.tlist=Object.keys(d.teams).sort();
-  if(INJR===undefined)INJR=await fetch('injuries.json',{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null);
+  if(INJR===undefined)INJR=await fetch('injuries.json?t='+Date.now(),{cache:'no-store'}).then(r=>r.ok?r.json():null).catch(()=>null);
   applyInj(lg,d);
   DATA[lg]=d;return d;
 }
@@ -1093,11 +1094,17 @@ function paint(){
   document.querySelectorAll('#lg button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.lg===S.lg));
   $('#nsel').value=String(S.n);$('#scsel').value=S.sc;$('#scg').hidden=S.lg!=='nfl';
   document.querySelectorAll('#nav button').forEach(b=>b.setAttribute('aria-current',b.dataset.tab===S.tab));
-  $('#upd').textContent=`Stats through ${pd(D().updated).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})}`;
+  $('#upd').textContent=`Stats through ${pd(D().updated).toLocaleDateString(undefined,{month:'short',day:'numeric'})} · checked ${new Date(LOADED||Date.now()).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})}`;
   ({props:renderProps,match:renderMatch,defense:renderDefense,teams:renderTeams,slip:renderSlip})[S.tab]();
   if(stack.length)stack[stack.length-1]();
 }
-async function go(){try{await load(S.lg);paint()}catch(e){$('#main').innerHTML='<p class="empty">Could not load the stats. Refresh to try again.</p>'}}
+async function go(){try{await load(S.lg);LOADED=Date.now();paint()}catch(e){$('#main').innerHTML='<p class="empty">Could not load the stats. Tap ↻ at the top to try again.</p>'}}
+/* Home-screen apps on iPhone keep their own saved copy, so always fetch fresh stats: on ↻, and whenever the app comes back after 5+ minutes away */
+let LOADED=0,REFRESHING=false;
+async function refreshData(){if(REFRESHING)return;REFRESHING=true;const b=$('#rfr');if(b)b.classList.add('spin');
+  try{for(const k of Object.keys(DATA))delete DATA[k];INJR=undefined;cache={};await go()}finally{REFRESHING=false;if(b)b.classList.remove('spin')}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&LOADED&&Date.now()-LOADED>5*60e3)refreshData()});
+window.addEventListener('pageshow',e=>{if(e.persisted&&LOADED&&Date.now()-LOADED>5*60e3)refreshData()});
 $('#nsel').onchange=e=>{S.n=+e.target.value;store.set('n',S.n);paint()};
 $('#scsel').onchange=e=>{S.sc=e.target.value;store.set('sc',S.sc);paint()};
 document.addEventListener('click',e=>{
@@ -1118,6 +1125,7 @@ document.addEventListener('click',e=>{
   if(ds.track){e.preventDefault();push(()=>trackSheet());return}
   if(ds.team){e.preventDefault();push(()=>teamSheet(ds.team));return}
   if(ds.match){const[a,h]=ds.match.split('|');push(()=>matchSheet(a,h));return}
+  if(b.id==='rfr'){refreshData();return}
   if(b.id==='cgo'){const a=$('#ca').value,h=$('#ch').value;if(a!==h){S.mgame={custom:true,a,h};renderMatch()}return}
   if(b.id==='morebtn'){S.lim+=30;renderProps();return}
   if(ds.rmpick!=null){SLIP.splice(+ds.rmpick,1);saveSlip();renderSlip();return}
