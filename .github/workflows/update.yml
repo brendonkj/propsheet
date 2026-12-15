@@ -4,7 +4,7 @@ name: Update stats and publish
 
 on:
   schedule:
-    - cron: "7,37 * * * *"   # every 30 minutes (times are UTC)
+    - cron: "8,38 * * * *"   # every 30 minutes (times are UTC)
   workflow_dispatch:
   push:
     branches: [main]
