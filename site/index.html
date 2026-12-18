@@ -518,8 +518,12 @@ function dayPills(){const ds=slateDays(),c=curDay();return `<div class="sortchip
 const rN=r=>{const v=r.vals.slice(0,S.n);return {h:v.filter(r.hitf).length,n:v.length}};
 const POSL={QB:'QB: quarterbacks',RB:'RB: running backs',WR:'WR: wide receivers',TE:'TE: tight ends',K:'K: kickers',LB:'LB: linebackers',DB:'DB: defensive backs',DL:'DL: defensive line',PG:'PG: point guards',SG:'SG: shooting guards',SF:'SF: small forwards',PF:'PF: power forwards',C:'C: centers'};
 const shortStat=l=>l.replace(/^Receiving /,'Rec ').replace(/^Rushing /,'Rush ').replace(/^Passing /,'Pass ');
-function allRows(list){
-  const out=[];for(const p of list)for(const [k,base] of statsFor(p)){if(base.fixed!=null||(S.per!=='full'&&!base.qc))continue;const st=eff(base);const r=prop(p,k);if(r.l10.n<3||r.avg10<(st.min||.5))continue;out.push({p,k,r})}
+// head to head: only his games against the team he plays next
+const h2hGames=p=>{const ng=nextGame(p.t),o=ng?oppOf(ng,p.t):null;return o?p.g.filter(g=>opp(g)===o):[]};
+function allRows(list,h2h){
+  const out=[];for(const p of list){const hg=h2h?h2hGames(p):null;if(h2h&&!hg.length)continue;
+    for(const [k,base] of statsFor(p)){if(base.fixed!=null||(S.per!=='full'&&!base.qc))continue;const st=eff(base);const r=prop(p,k);if(r.l10.n<3||r.avg10<(st.min||.5))continue;
+      if(h2h){const r2=prop(p,k,hg);if(!r2.vals.length)continue;out.push({p,k,r:r2})}else out.push({p,k,r})}}
   return out;
 }
 function bestPlays(games){
@@ -540,14 +544,15 @@ function renderProps(){
   if(S.game!=='ALL'){const g=games.find(x=>x.id===S.game);if(g)list=list.filter(p=>p.t===g.home||p.t===g.away)}
   if(q)list=list.filter(p=>p.n.toLowerCase().includes(q));
   if(S.inj==='hide')list=list.filter(p=>!injOut(p));else if(S.inj==='only')list=list.filter(p=>p.inj);
-  let rows=ALLS?allRows(list):list.map(p=>({p,k:sk,r:prop(p,sk)})).filter(x=>q||(st.min?x.r.avg10>=st.min:x.r.vals.slice(0,10).some(v=>v>0)));
+  let rows=ALLS?allRows(list,S.h2h):list.map(p=>({p,k:sk,r:prop(p,sk)})).filter(x=>q||(st.min?x.r.avg10>=st.min:x.r.vals.slice(0,10).some(v=>v>0)));
+  if(S.h2h&&!ALLS)rows=rows.map(x=>({...x,r:prop(x.p,sk,h2hGames(x.p))})).filter(x=>x.r.vals.length);
   rows.forEach(x=>x.e=edge(x.p,x.r));
   const sorters={gap:x=>x.r.pj?((S.side==='more'?1:-1)*(x.r.pj.proj-x.r.line)/Math.max(1,x.r.line)):-9,edge:x=>x.e.v*1000+(pct(x.r.l10)??0),l10:x=>(pct(x.r.l10)??0)*1000+(pct(x.r.l20)??0),l5:x=>(pct(x.r.l5)??0)*1000+(pct(x.r.l10)??0),szn:x=>(pct(x.r.szn)??0)*1000+(pct(x.r.l10)??0),h2h:x=>x.r.h2h.n?(pct(x.r.h2h)*1000+x.r.h2h.n):-1,
     match:x=>{const dk=PS[S.lg][x.k].d;return dk&&x.r.op?(S.side==='more'?drank(x.r.op,pgroup(x.p),dk):-drank(x.r.op,pgroup(x.p),dk)):0},avg:x=>x.r.avg10,streak:x=>x.r.streak*1000+(pct(x.r.l10)??0)};
   rows.sort((a,b)=>sorters[S.sort](b)-sorters[S.sort](a));
   const shown=rows.slice(0,S.lim);
   const opt=(v,l,cur,dis)=>`<option value="${esc(v)}"${v===cur?' selected':''}${dis?' disabled':''}>${esc(l)}</option>`;
-  const nf=(S.game!=='ALL')+(S.per!=='full')+(S.pos!=='ALL')+(S.inj!=='all');
+  const nf=(S.game!=='ALL')+(S.per!=='full')+(S.pos!=='ALL')+(S.inj!=='all')+(!!S.h2h);
   const sorts=[['edge','Pick Score'],['gap','Projection vs line'],['streak','Longest streak'],['l10','Hit rate L10'],['l5','Hit rate L5'],['szn','Season hit rate'],['h2h','vs opponent'],['match','Easiest matchup']].concat(ALLS?[]:[['avg','Average']]);
   $('#main').innerHTML=`<h2>Player props</h2>
     <p class="sub">${ALLS?'Every stat for every player':esc(st.l)}, ranked. How often each player went ${S.side==='more'?'over':'under'} his line, and how the defense he faces ranks against his position.</p>
@@ -560,12 +565,14 @@ function renderProps(){
       <label>Game<select id="fGame">${opt('ALL','All games',S.game)}${games.map(g=>opt(g.id,`${g.away} at ${g.home}, ${dayName(g.date)}`,S.game)).join('')}</select></label>
       <label>Period<select id="fPer"${ALLS||PS[S.lg][sk].qc?'':' disabled'}>${Object.entries(PER).map(([k,v])=>opt(k,v.l,ALLS||PS[S.lg][sk].qc?S.per:'full')).join('')}</select></label>
       <label>Position<select id="fPos">${opt('ALL','All positions',S.pos)}${posList().map(p=>opt(p,(POSL[p]||p)+(okPos.includes(p)?'':` (no ${st.l.toLowerCase()})`),S.pos,!okPos.includes(p))).join('')}</select></label>
+      <label>Head to head<select id="fH2h">${opt('','All games',S.h2h?'1':'')}${opt('1','Only games vs tonight\'s opponent',S.h2h?'1':'')}</select></label>
       <label>Injuries<select id="fInj">${opt('all','Show all players',S.inj)}${opt('hide','Hide players who are out',S.inj)}${opt('only','Injured players only',S.inj)}</select></label>
     </div>${nf?'<button class="lnk" id="fclr" style="margin-top:8px;color:var(--acc);font-weight:600">Clear filters</button>':''}</div>`:''}
     <div class="barrow"><div class="ml"><button class="more" data-side="more" aria-pressed="${S.side==='more'}">More</button><button class="less" data-side="less" aria-pressed="${S.side==='less'}">Less</button></div>
       <input id="q" type="search" placeholder="Search player" value="${esc(S.q)}" autocomplete="off" style="max-width:260px"></div>
     <div class="sortrow"><span class="sortlab">Sort by</span><div class="sortchips">${sorts.map(([k,l])=>`<button class="chip" data-sort="${k}" aria-pressed="${S.sort===k}">${l}</button>`).join('')}</div></div>
     ${q?(()=>{const hits=d.players.filter(p=>p.n.toLowerCase().includes(q)&&!rows.some(x=>x.p===p)).slice(0,8);return hits.length?`<h3 style="margin-top:4px">Other players named "${esc(S.q.trim())}"</h3><p class="note" style="margin-top:-4px">Not on this list${ALLS?'':' for '+esc(st.l.toLowerCase())}, or not playing on this day. Tap to open their page.</p><div class="plist" style="margin-bottom:16px">${hits.map(p=>`<button class="mini" data-player="${esc(p.id)}">${av(p)}<span><span class="nm" style="font-weight:600">${esc(p.n)}${injB(p)}</span><div class="meta">${esc(pgroup(p))}, ${esc(tname(p.t))}</div></span><span></span><span class="meta">Open ›</span></button>`).join('')}</div>`:''})():''}
+    ${S.h2h?`<p class="note" style="margin:0 0 8px"><b>Head to head is on.</b> Hit rates and averages use only each player's games against the team he plays next (this season and last). Players who haven't faced that team are hidden. The line still comes from his last 10 games, and Pick Score uses these head-to-head hit rates.</p>`:''}
     <div class="bh"><span>Player</span><span>Line</span><span>L5</span><span>L10</span><span>L20</span><span>Season</span><span>H2H</span></div>
     <div class="board">${shown.map(x=>{const {p,r}=x,xs=PS[S.lg][x.k];return `<button class="br" data-player="${esc(p.id)}" data-stat="${x.k}">
         <span class="who">${av(p)}<span><span class="nm">${esc(p.n)}${injB(p)}</span><span class="edge ${ecls(x.e.v)}">Pick Score ${x.e.v}</span><span class="meta">${ALLS?`<b>${esc(r.st.l)}</b> · `:''}${esc(pgroup(p))}, ${esc(p.t)}${r.op?` ${r.ng.home===p.t?'vs':'at'} ${esc(r.op)}`:''} · avg ${fmt(r.avg10)}</span>${r.streak>=3?`<span class="bdg good" style="margin-right:4px">${r.streak} straight ${S.side==='more'?'over':'under'}</span>`:''}${r.op&&xs.d?mbadge(r.op,p,xs.d):''}</span></span>
@@ -576,8 +583,8 @@ function renderProps(){
     <button class="more-btn" data-track="1">How accurate is Pick Score? See its track record ›</button>
     ${RESP}`;
   const bind=(id,fn)=>{const el=$(id);if(el)el.onchange=()=>{fn(el.value);S.lim=30;renderProps()}};
-  bind('#fStat',v=>{S.stat[S.lg]=v});bind('#fGame',v=>S.game=v);bind('#fPos',v=>{S.pos=v;const c0=S.stat[S.lg];if(c0==='all')return;const cur=PS[S.lg][c0];if(v!=='ALL'&&cur.pos&&!cur.pos.includes(v))S.stat[S.lg]='all'});bind('#fInj',v=>S.inj=v);bind('#fPer',v=>S.per=v);
-  $('#fbtn').onclick=()=>{S.fopen=!S.fopen;renderProps()};const ia=$('#injall');if(ia)ia.onclick=()=>{S.injAll=!S.injAll;renderProps()};const fc=$('#fclr');if(fc)fc.onclick=()=>{S.game='ALL';S.per='full';S.pos='ALL';S.inj='all';renderProps()};
+  bind('#fStat',v=>{S.stat[S.lg]=v});bind('#fGame',v=>S.game=v);bind('#fPos',v=>{S.pos=v;const c0=S.stat[S.lg];if(c0==='all')return;const cur=PS[S.lg][c0];if(v!=='ALL'&&cur.pos&&!cur.pos.includes(v))S.stat[S.lg]='all'});bind('#fInj',v=>S.inj=v);bind('#fH2h',v=>S.h2h=!!v);bind('#fPer',v=>S.per=v);
+  $('#fbtn').onclick=()=>{S.fopen=!S.fopen;renderProps()};const ia=$('#injall');if(ia)ia.onclick=()=>{S.injAll=!S.injAll;renderProps()};const fc=$('#fclr');if(fc)fc.onclick=()=>{S.game='ALL';S.per='full';S.pos='ALL';S.inj='all';S.h2h=false;renderProps()};
   const qi=$('#q');qi.oninput=()=>{S.q=qi.value;const c=qi.selectionStart;renderProps();const n=$('#q');n.focus();n.setSelectionRange(c,c)};
 }
 
