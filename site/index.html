@@ -1026,6 +1026,18 @@ function cmpCols(p){
   if(p.p==='QB')return [['Pass yds',g=>g[7]],['Pass TD',g=>g[8]],['Rush yds',g=>g[12]],['Fantasy',nflFp]];
   return [['Targets',g=>g[14]],['Receptions',g=>g[15]],['Rec yds',g=>g[16]],['Carries',g=>g[11]],['Rush yds',g=>g[12]],['Fantasy',nflFp]];
 }
+// every active player in his next game, both teams, each linking to his own prop page
+function gameRoster(p,sk){
+  const ng=nextGame(p.t),op=ng?oppOf(ng,p.t):null,teams=op?[p.t,op]:[p.t];
+  const imp=q=>S.lg==='nba'?avg(q.g.slice(0,10).map(g=>g[3])):q.k==='o'?avg(q.g.slice(0,10).map(nflFp))+5:avg(q.g.slice(0,10).map(g=>g[5]+g[6]))/3;
+  const col=t=>{const ro=team(t).roster.filter(q=>q.g.length>=3&&q.id!==p.id),out=ro.filter(q=>!healthy(q)),act=ro.filter(healthy).sort((a,b)=>imp(b)-imp(a)).slice(0,S.lg==='nba'?13:16);
+    const rows=act.map(q=>{const ks=statsFor(q),k=ks.some(([x])=>x===sk)?sk:ks[0][0],r=prop(q,k),h=rN(r);
+      return `<button class="mini" data-player="${esc(q.id)}" data-stat="${k}">${av(q)}<span><span class="nm" style="font-weight:600">${esc(q.n)}${injB(q)}</span><div class="meta">${esc(pgroup(q))} · ${esc(shortStat(r.st.l))} line ${r.line} · avg ${fmt(avg(r.vals.slice(0,S.n)))}</div></span><span class="hr ${hcls(h)}" style="padding:4px 8px"><b>${h.n?pct(h):'–'}%</b></span><span class="meta">›</span></button>`}).join('');
+    return `<div><div class="note" style="font-weight:600;--tc:${esc(tcol(t))}"><i class="dot" style="background:${esc(tcol(t))}"></i>${esc(tname(t))}</div><div class="plist">${rows||'<p class="empty">No active players.</p>'}</div>${out.length?`<p class="note">Out or missing games: ${out.map(q=>`<button class="lnk" data-player="${esc(q.id)}">${esc(q.n)}</button>`).join(', ')}</p>`:''}</div>`};
+  return `<h3>${op?`Everyone in this game: ${esc(p.t)} ${ng.home===p.t?'vs':'at'} ${esc(op)}`:`${esc(tname(p.t))} players`}</h3>
+    <div class="two">${teams.map(col).join('')}</div>
+    <p class="note">Active players, most-used first. Each shows his line, ${S.side==='more'?'over':'under'} rate and average over the last ${S.n} games for ${esc(PS[S.lg][sk]?PS[S.lg][sk].l.toLowerCase():'his main stat')}, or his main stat if he doesn't have that one. Tap anyone to open his full page.</p>`;
+}
 function playerSheet(id,sk0){
   const p=D().byId[id];const stats=statsFor(p);
   let sk=sk0&&stats.some(([k])=>k===sk0)?sk0:stats[0][0];
@@ -1097,7 +1109,7 @@ function playerSheet(id,sk0){
       ${wo}
       <h3>Game log, last ${G.length} game${G.length===1?'':'s'}</h3>
       <div class="tbl"><table class="stick"><thead><tr><th class="l">Game</th><th class="l">Opp</th>${conds.map(c=>`<th class="l">${esc(last(c.q.n))}</th>`).join('')}<th class="hl">${esc(st.l.length>14?st.l.split(' ').slice(0,2).join(' '):st.l)}</th>${cols.map(([h])=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>
-        ${G.map(g=>{const v=st.v(g);return `<tr><td class="l">${esc(gLabel(g))}</td><td class="l"><span class="opp"><small>${home(g)?'vs':'@'}</small>${esc(opp(g))}</span></td>${conds.map(c=>{const t=c.tags[ix(g)];return `<td class="l ${t==='out'?'no':''}">${({in:'Played',out:'Out',na:'Not on team'})[t]}</td>`}).join('')}<td class="hl ${r.hitf(v)?'yes':'no'}">${Math.round(v*10)/10}</td>${cols.map(([,fn])=>`<td>${esc(fn(g))}</td>`).join('')}</tr>`}).join('')}</tbody></table></div>`,
+        ${G.map(g=>{const v=st.v(g);return `<tr><td class="l">${esc(gLabel(g))}</td><td class="l"><span class="opp"><small>${home(g)?'vs':'@'}</small>${esc(opp(g))}</span></td>${conds.map(c=>{const t=c.tags[ix(g)];return `<td class="l ${t==='out'?'no':''}">${({in:'Played',out:'Out',na:'Not on team'})[t]}</td>`}).join('')}<td class="hl ${r.hitf(v)?'yes':'no'}">${Math.round(v*10)/10}</td>${cols.map(([,fn])=>`<td>${esc(fn(g))}</td>`).join('')}</tr>`}).join('')}</tbody></table></div>${gameRoster(p,sk)}`,
     ()=>{const el=$("#pchart");ro=new ResizeObserver(()=>drawChart(el,vals,labs,r.line,r.hitf));ro.observe(el);
       const sl=$('#lsl');if(sl){const sv=games.filter(isSeason).map(st.v).filter(v=>v!=null),all=r.vals.filter(v=>v!=null);
         const show=x=>{const hf=v=>S.side==='more'?v>x:v<x,P=a=>a.length?Math.round(100*a.filter(hf).length/a.length)+'%':'–';
