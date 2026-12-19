@@ -549,10 +549,18 @@ function renderProps(){
   rows.forEach(x=>x.e=edge(x.p,x.r));
   const sorters={gap:x=>x.r.pj?((S.side==='more'?1:-1)*(x.r.pj.proj-x.r.line)/Math.max(1,x.r.line)):-9,edge:x=>x.e.v*1000+(pct(x.r.l10)??0),l10:x=>(pct(x.r.l10)??0)*1000+(pct(x.r.l20)??0),l5:x=>(pct(x.r.l5)??0)*1000+(pct(x.r.l10)??0),szn:x=>(pct(x.r.szn)??0)*1000+(pct(x.r.l10)??0),h2h:x=>x.r.h2h.n?(pct(x.r.h2h)*1000+x.r.h2h.n):-1,
     match:x=>{const dk=PS[S.lg][x.k].d;return dk&&x.r.op?(S.side==='more'?drank(x.r.op,pgroup(x.p),dk):-drank(x.r.op,pgroup(x.p),dk)):0},avg:x=>x.r.avg10,streak:x=>x.r.streak*1000+(pct(x.r.l10)??0)};
-  rows.sort((a,b)=>sorters[S.sort](b)-sorters[S.sort](a));
+  const mkOf=x=>{const dk=PS[S.lg][x.k].d;return dk&&x.r.op?drank(x.r.op,pgroup(x.p),dk):null};
+  if(S.minPS)rows=rows.filter(x=>x.e.v>=S.minPS);
+  if(S.mfilt==='easy')rows=rows.filter(x=>{const m=mkOf(x);return m!=null&&(S.side==='more'?m>nT()*2/3:m<=nT()/3)});
+  else if(S.mfilt==='tough')rows=rows.filter(x=>{const m=mkOf(x);return m!=null&&(S.side==='more'?m<=nT()/3:m>nT()*2/3)});
+  if(S.sort2&&sorters[S.sort2]&&S.sort2!==S.sort){
+    // two sorts: rank by each, then order by the average of the two ranks
+    const rk={};[S.sort,S.sort2].forEach((key,j)=>{[...rows].sort((a,b)=>sorters[key](b)-sorters[key](a)).forEach((x,i)=>{(rk[x.p.id+'|'+x.k]??=[0,0])[j]=i})});
+    rows.sort((a,b)=>{const A=rk[a.p.id+'|'+a.k],B=rk[b.p.id+'|'+b.k];return (A[0]+A[1])-(B[0]+B[1])||A[0]-B[0]})}
+  else rows.sort((a,b)=>sorters[S.sort](b)-sorters[S.sort](a));
   const shown=rows.slice(0,S.lim);
   const opt=(v,l,cur,dis)=>`<option value="${esc(v)}"${v===cur?' selected':''}${dis?' disabled':''}>${esc(l)}</option>`;
-  const nf=(S.game!=='ALL')+(S.per!=='full')+(S.pos!=='ALL')+(S.inj!=='all')+(!!S.h2h);
+  const nf=(S.game!=='ALL')+(S.per!=='full')+(S.pos!=='ALL')+(S.inj!=='all')+(!!S.h2h)+(!!S.minPS)+(!!S.mfilt);
   const sorts=[['edge','Pick Score'],['gap','Projection vs line'],['streak','Longest streak'],['l10','Hit rate L10'],['l5','Hit rate L5'],['szn','Season hit rate'],['h2h','vs opponent'],['match','Easiest matchup']].concat(ALLS?[]:[['avg','Average']]);
   $('#main').innerHTML=`<h2>Player props</h2>
     <p class="sub">${ALLS?'Every stat for every player':esc(st.l)}, ranked. How often each player went ${S.side==='more'?'over':'under'} his line, and how the defense he faces ranks against his position.</p>
@@ -565,13 +573,16 @@ function renderProps(){
       <label>Game<select id="fGame">${opt('ALL','All games',S.game)}${games.map(g=>opt(g.id,`${g.away} at ${g.home}, ${dayName(g.date)}`,S.game)).join('')}</select></label>
       <label>Period<select id="fPer"${ALLS||PS[S.lg][sk].qc?'':' disabled'}>${Object.entries(PER).map(([k,v])=>opt(k,v.l,ALLS||PS[S.lg][sk].qc?S.per:'full')).join('')}</select></label>
       <label>Position<select id="fPos">${opt('ALL','All positions',S.pos)}${posList().map(p=>opt(p,(POSL[p]||p)+(okPos.includes(p)?'':` (no ${st.l.toLowerCase()})`),S.pos,!okPos.includes(p))).join('')}</select></label>
+      <label>Pick Score<select id="fMinPS">${opt('0','Any score',String(S.minPS||0))}${[50,60,70,80].map(v=>opt(String(v),v+' and up',String(S.minPS||0))).join('')}</select></label>
+      <label>Matchup<select id="fMatch">${opt('','Any matchup',S.mfilt||'')}${opt('easy','Easy matchups only',S.mfilt||'')}${opt('tough','Tough matchups only',S.mfilt||'')}</select></label>
       <label>Head to head<select id="fH2h">${opt('','All games',S.h2h?'1':'')}${opt('1','Only games vs tonight\'s opponent',S.h2h?'1':'')}</select></label>
       <label>Injuries<select id="fInj">${opt('all','Show all players',S.inj)}${opt('hide','Hide players who are out',S.inj)}${opt('only','Injured players only',S.inj)}</select></label>
     </div>${nf?'<button class="lnk" id="fclr" style="margin-top:8px;color:var(--acc);font-weight:600">Clear filters</button>':''}</div>`:''}
     <div class="barrow"><div class="ml"><button class="more" data-side="more" aria-pressed="${S.side==='more'}">More</button><button class="less" data-side="less" aria-pressed="${S.side==='less'}">Less</button></div>
       <input id="q" type="search" placeholder="Search player" value="${esc(S.q)}" autocomplete="off" style="max-width:260px"></div>
-    <div class="sortrow"><span class="sortlab">Sort by</span><div class="sortchips">${sorts.map(([k,l])=>`<button class="chip" data-sort="${k}" aria-pressed="${S.sort===k}">${l}</button>`).join('')}</div></div>
+    <div class="sortrow"><span class="sortlab">Sort by</span><div class="sortchips">${sorts.map(([k,l])=>`<button class="chip" data-sort="${k}" aria-pressed="${S.sort===k||S.sort2===k}">${l}${S.sort2&&(S.sort===k||S.sort2===k)?` <small>${S.sort===k?1:2}</small>`:''}</button>`).join('')}</div></div>
     ${q?(()=>{const hits=d.players.filter(p=>p.n.toLowerCase().includes(q)&&!rows.some(x=>x.p===p)).slice(0,8);return hits.length?`<h3 style="margin-top:4px">Other players named "${esc(S.q.trim())}"</h3><p class="note" style="margin-top:-4px">Not on this list${ALLS?'':' for '+esc(st.l.toLowerCase())}, or not playing on this day. Tap to open their page.</p><div class="plist" style="margin-bottom:16px">${hits.map(p=>`<button class="mini" data-player="${esc(p.id)}">${av(p)}<span><span class="nm" style="font-weight:600">${esc(p.n)}${injB(p)}</span><div class="meta">${esc(pgroup(p))}, ${esc(tname(p.t))}</div></span><span></span><span class="meta">Open ›</span></button>`).join('')}</div>`:''})():''}
+    <p class="note" style="margin:-4px 0 10px">${S.sort2?`Ranked by <b>${esc(sorts.find(x=>x[0]===S.sort)[1])}</b> and <b>${esc((sorts.find(x=>x[0]===S.sort2)||['',''])[1])}</b> together: players near the top of both lists come first. Tap a lit chip to drop it.`:'Tap a second chip to rank by two things at once, like Pick Score and Easiest matchup.'}</p>
     ${S.h2h?`<p class="note" style="margin:0 0 8px"><b>Head to head is on.</b> Hit rates and averages use only each player's games against the team he plays next (this season and last). Players who haven't faced that team are hidden. The line still comes from his last 10 games, and Pick Score uses these head-to-head hit rates.</p>`:''}
     <div class="bh"><span>Player</span><span>Line</span><span>L5</span><span>L10</span><span>L20</span><span>Season</span><span>H2H</span></div>
     <div class="board">${shown.map(x=>{const {p,r}=x,xs=PS[S.lg][x.k];return `<button class="br" data-player="${esc(p.id)}" data-stat="${x.k}">
@@ -583,8 +594,8 @@ function renderProps(){
     <button class="more-btn" data-track="1">How accurate is Pick Score? See its track record ›</button>
     ${RESP}`;
   const bind=(id,fn)=>{const el=$(id);if(el)el.onchange=()=>{fn(el.value);S.lim=30;renderProps()}};
-  bind('#fStat',v=>{S.stat[S.lg]=v});bind('#fGame',v=>S.game=v);bind('#fPos',v=>{S.pos=v;const c0=S.stat[S.lg];if(c0==='all')return;const cur=PS[S.lg][c0];if(v!=='ALL'&&cur.pos&&!cur.pos.includes(v))S.stat[S.lg]='all'});bind('#fInj',v=>S.inj=v);bind('#fH2h',v=>S.h2h=!!v);bind('#fPer',v=>S.per=v);
-  $('#fbtn').onclick=()=>{S.fopen=!S.fopen;renderProps()};const ia=$('#injall');if(ia)ia.onclick=()=>{S.injAll=!S.injAll;renderProps()};const fc=$('#fclr');if(fc)fc.onclick=()=>{S.game='ALL';S.per='full';S.pos='ALL';S.inj='all';S.h2h=false;renderProps()};
+  bind('#fStat',v=>{S.stat[S.lg]=v});bind('#fGame',v=>S.game=v);bind('#fPos',v=>{S.pos=v;const c0=S.stat[S.lg];if(c0==='all')return;const cur=PS[S.lg][c0];if(v!=='ALL'&&cur.pos&&!cur.pos.includes(v))S.stat[S.lg]='all'});bind('#fInj',v=>S.inj=v);bind('#fH2h',v=>S.h2h=!!v);bind('#fMinPS',v=>S.minPS=+v||0);bind('#fMatch',v=>S.mfilt=v||'');bind('#fPer',v=>S.per=v);
+  $('#fbtn').onclick=()=>{S.fopen=!S.fopen;renderProps()};const ia=$('#injall');if(ia)ia.onclick=()=>{S.injAll=!S.injAll;renderProps()};const fc=$('#fclr');if(fc)fc.onclick=()=>{S.game='ALL';S.per='full';S.pos='ALL';S.inj='all';S.h2h=false;S.minPS=0;S.mfilt='';renderProps()};
   const qi=$('#q');qi.oninput=()=>{S.q=qi.value;const c=qi.selectionStart;renderProps();const n=$('#q');n.focus();n.setSelectionRange(c,c)};
 }
 
@@ -907,6 +918,25 @@ function contextHTML(p,ng){
     const a=teamPace(p.t);if(a.v)box.push(`<div><b>${f1(a.v)}</b><span>${esc(p.t)} offensive plays per game</span></div>`)}
   return `<h3>Next game</h3><div class="mbox">${box.join('')}</div>`;
 }
+function vsDefHTML(p,st,r,sk){
+  const op=r.op;if(!op)return '';
+  const g0=p.g[0],role=S.lg==='nfl'?(/\d/.test(pgroup(p))?pgroup(p):p.p):p.p,isRole=g=>S.lg==='nfl'?(/\d/.test(role)?g[4]===role:true):true;
+  const rows=[];for(const q of D().players){if(S.lg==='nba'?q.p!==role:(q.k!==p.k||(!/\d/.test(role)&&q.p!==role)))continue;
+    q.g.forEach((g,i)=>{if(opp(g)===op&&isRole(g)&&isSeason(g)&&(S.lg==='nfl'||g[3]>=20)){const v=st.v(g);if(v!=null)rows.push({q,g,v,key:S.lg==='nba'?g[0]:g[1]})}})}
+  if(!rows.length)return '';
+  const keys=[...new Set(rows.map(x=>x.key))].sort((a,b)=>a<b?1:-1).slice(0,S.n),ks=new Set(keys);
+  const use=rows.filter(x=>ks.has(x.key)).sort((a,b)=>(a.key<b.key?1:a.key>b.key?-1:b.v-a.v));
+  // NFL QBs (and other unnumbered roles): only the busiest player per team per game, so backups don't count
+  const best={};if(S.lg==='nfl'&&!/\d/.test(role))use.forEach(x=>{const k=x.key+'|'+x.q.t,w=x.g[6]+x.g[11]+x.g[14];if(!best[k]||w>best[k].w)best[k]={w,x}});
+  const list=S.lg==='nfl'&&!/\d/.test(role)?use.filter(x=>best[x.key+'|'+x.q.t].x===x):use;
+  const over=list.filter(x=>S.side==='more'?x.v>r.line:x.v<r.line).length,a=avg(list.map(x=>x.v));
+  return `<h3>${esc(role)}s against ${esc(op)} this season</h3>
+    <p class="note" style="margin-top:-4px">${list.length} ${esc(role)}s facing ${esc(op)} in its last ${keys.length} games averaged <b>${fmt(a)} ${esc(st.l.toLowerCase())}</b>. ${over} of ${list.length} went ${S.side==='more'?'over':'under'} ${p.n.split(' ').slice(-1)[0]}'s line of ${r.line}.</p>
+    <div class="tbl"><table><thead><tr><th class="l">Game</th><th class="l">Player</th><th class="hl">${esc(st.l.length>14?st.l.split(' ').slice(0,2).join(' '):st.l)}</th><th>vs line</th></tr></thead><tbody>
+    ${list.slice(0,24).map(x=>{const hit=S.side==='more'?x.v>r.line:x.v<r.line;return `<tr class="click" data-player="${esc(x.q.id)}" data-stat="${esc(sk)}"><td class="l">${esc(gLabel(x.g))}</td><td class="l">${esc(x.q.n)}<div class="meta">${esc(S.lg==='nba'?x.g[22]:x.q.t)}${S.lg==='nfl'?' · '+esc(x.g[4]):''}</div></td><td class="hl ${hit?'yes':'no'}">${Math.round(x.v*10)/10}</td><td>${hit?(S.side==='more'?'Over':'Under'):'–'}</td></tr>`}).join('')}
+    </tbody></table></div>
+    <p class="note">${S.lg==='nfl'?'Roles like RB1 and WR2 are set game by game from touches and targets.':'NBA positions are estimated, and only players who played 20+ minutes count.'} Uses the last ${S.n} games of ${esc(op)}'s defense (the Sample setting at the top). Tap a row to open that player.</p>`;
+}
 function splitsHTML(p,games,st,r){
   const rows=[['Home',g=>home(g)],['Away',g=>!home(g)]];
   if(S.lg==='nba')rows.push(['Back-to-back',(g,i)=>restAt(p,i)===1],['1 day rest',(g,i)=>restAt(p,i)===2],['2+ days rest',(g,i)=>restAt(p,i)>=3],
@@ -1104,6 +1134,7 @@ function playerSheet(id,sk0){
         ${dv!=null?`<div><b>${fmt(dv)}</b><span>${esc(r.op)} allows to ${esc(grp)}s per game</span></div><div><b>${ord(dr)} of ${nT()}</b><span>${esc(r.op)} defense rank (${rankWord(dr)})</span></div><div><b>${fmt(lgAvg(grp,st.d))}</b><span>League average allowed</span></div>`:''}</div>
       <p class="note">${S.lines[lineKey(p,sk)]!=null?'You set this line. ':st.fixed!=null?'Hit = got a double-double. ':'Line set from his median over the last 10 games. Type the real line to update every hit rate. '}Green went ${S.side==='more'?'over':'under'} the line.</p>
       ${contextHTML(p,r.ng)}
+      ${vsDefHTML(p,st,r,sk)}
       ${splitsHTML(p,games,st,r)}
       ${roleHTML(p)}
       ${wo}
@@ -1167,7 +1198,7 @@ document.addEventListener('click',e=>{
   if(ds.lg){if(ds.lg!==S.lg){S.lg=ds.lg;store.set('lg',S.lg);S.pos='ALL';S.game='ALL';S.q='';S.lim=30;S.mgame=null;stack.length=0;$('#sheet').hidden=true;document.body.style.overflow='';$('#main').innerHTML='<p class="empty">Loading…</p>';go()}return}
   if(ds.tab){S.tab=ds.tab;S.lim=30;paint();window.scrollTo(0,0);return}
   if(ds.side){S.side=ds.side;paint();return}
-  if(ds.sort){S.sort=ds.sort;S.lim=30;renderProps();return}
+  if(ds.sort){const k=ds.sort;if(k===S.sort){if(S.sort2){S.sort=S.sort2;S.sort2=null}}else if(k===S.sort2)S.sort2=null;else if(!S.sort2)S.sort2=k;else S.sort2=k;S.lim=30;renderProps();return}
   if(ds.day){S.day[S.lg]=ds.day;S.lim=30;S.game='ALL';if(S.tab==='match')S.mgame=null;paint();return}
   if(ds.mg){S.mg[S.lg]=ds.mg;paint();return}
   if(ds.msub){S.msub=ds.msub;paint();return}
